@@ -26,6 +26,10 @@ file. The GUI starts it too, with `speech:=none` or with `speech:=simple_hri` an
 | `config_file` | `''` (`config/interaction_behaviors_config.yaml`) | The koch2 runtime: the orchestrator and the runners (e.g. the trees of an ablation) |
 | `catalog_file` | `''` (`config/interaction_orchestrator_params.yaml`) | The catalog of dialogue behaviors and the default limits |
 | `ollama_host` | `''` (the parameter files: `127.0.0.1:11434`) | The Ollama of the interpretation server (the model binding's `ollama.host` and `ollama.port`), as `host[:port]`; it takes precedence over the parameter files and the GUI's. Empty: Ollama on this computer. `localhost:11439`: a GPU server through its SSH tunnel |
+| `yesno` | `interaction` | Who answers `/interaction/yesno`: `interaction` (the system's own model), `none` (not offered), or a simple_hri engine started by this launch file: `keywords` (word lists, no model), `local`, `ollama`, `hf` or `openai` ([the basic skills](#the-basic-skills)) |
+| `extract` | `interaction` | Who answers `/interaction/extract`: `interaction`, `none`, or a simple_hri engine: `local`, `ollama`, `hf` or `openai` |
+| `yesno_model` | `''` | The model of `yesno`: with `interaction`, a model of the binding's provider (empty: the model of the questions); with a simple_hri engine, its model (empty: the engine's default) |
+| `extract_model` | `''` | The model of `extract`, as `yesno_model` |
 
 With `speech:=simple_hri`, the launch file starts simple_hri's speech-to-text node as
 `stt_service_node` and its text-to-speech node as `tts_service_node`. With `speech:=none`, another
@@ -52,14 +56,38 @@ from its Configuration page), it is applied after `params_file`, so its values t
 `interaction_system.launch.py` does the same. The argument `language` is applied after both: it
 sets the intelligence's `language` whatever the files say.
 
+### The basic skills
+
+The launch configuration says which engine, and which model, answers each basic skill
+([ROS_INTERFACES.md](ROS_INTERFACES.md#the-basic-skills)); the node `basic_skills` serves them
+under the interaction system's names whatever the engine:
+
+| Skill | Engine | What is started |
+|---|---|---|
+| `/interaction/say`, `/interaction/listen` | `speech` (`stt`, `tts`, `whisper_model`) | Forwarded to the speech capability, `/tts_action` and `/stt_action` |
+| `/interaction/yesno`, `/interaction/extract` | `interaction` (default) | Nothing more: the interaction intelligence asks the interpretation server, with the model binding of the parameter files; `yesno_model` or `extract_model` routes the question to another model of the same provider |
+| | `keywords`, `local`, `ollama`, `hf`, `openai` | simple_hri's node for that engine (`yesno_<engine>`, `extract_<engine>`, or one `llm_local` for both with `local`), with its prompts in the language of the conversation and the model of `yesno_model` or `extract_model`; its service is remapped to a hidden name, `/interaction/_simple_hri/...`. `ollama` uses `ollama_host` too |
+| | `none` | Nothing: the skill is not offered |
+
+The system's own model is the default because it is already loaded for the conversations: no
+second model takes memory on the GPU, and the skills speak the same languages as the
+conversations. simple_hri's engines have prompts and word lists only in Spanish and English.
+
+```bash
+ros2 launch interaction_system main.launch.py                              # the system's model
+ros2 launch interaction_system main.launch.py yesno:=keywords              # yes/no without a model
+ros2 launch interaction_system main.launch.py extract:=ollama extract_model:=qwen2.5:7b
+```
+
 ### Only the interaction system: `interaction_system interaction_system.launch.py`
 
 This launch file starts `mission_executor` (the orchestrator and the runners of the dialogue
 behaviors, in one process), `/interaction_intelligence` and koch2's
 `/interaction/interpretation_server`, which asks the model the intelligence's questions, with
 its parameters written from the parameter files
-([CONFIGURATION.md](CONFIGURATION.md#the-interpretation-server)). When the Ollama provider is
-enabled, `interpretation_warmup` loads `ollama.model` into the server's memory and exits. Speech
+([CONFIGURATION.md](CONFIGURATION.md#the-interpretation-server)), and `basic_skills`, which serves
+the [basic skills](#the-basic-skills). When the Ollama provider is enabled,
+`interpretation_warmup` loads `ollama.model` into the server's memory and exits. Speech
 (simple_hri) is started separately.
 
 | Argument | Default value | Description |
@@ -71,6 +99,8 @@ enabled, `interpretation_warmup` loads `ollama.model` into the server's memory a
 | `language` | `''` | The language of the conversation for the LLM, e.g. `English`, `Spanish` (empty: `language` of the parameter files) |
 | `interpretation` | `true` | Start the interpretation server (`false`: another one serves the questions, at the intelligence's `interpretation_service`) |
 | `interpretation_log_dir` | `''` | Directory of the server's call log, `calls.jsonl` (empty: none) |
+| `yesno`, `extract` | `interaction` | Who answers the basic skills: `interaction`, `simple_hri` (the node that `main.launch.py` started for it, at its hidden name) or `none` |
+| `yesno_model`, `extract_model` | `''` | With `interaction`, the model that answers it (empty: the model of the questions) |
 
 No server is started when the intelligence uses a test double (`llm_client_factory`) or no
 provider is configured.
@@ -109,7 +139,7 @@ with its own launch file and the interaction system with `main.launch.py speech:
 
 | Launch file | Arguments | Nodes |
 |---|---|---|
-| `simple_hri simple_hri.launch.py` | `stt`, `tts`, `piper_voice`, `whisper_model`, `language`, `backend`, ... ([simple_hri's README](https://github.com/rodperex/simple_hri)) | its speech-to-text and text-to-speech nodes (and Extract and Yes/No, not used here) |
+| `simple_hri simple_hri.launch.py` | `stt`, `tts`, `piper_voice`, `whisper_model`, `language`, `backend`, ... ([simple_hri's README](https://github.com/rodperex/simple_hri)) | its speech-to-text and text-to-speech nodes (and Extract and Yes/No; `main.launch.py` starts those itself when `yesno` or `extract` names a simple_hri engine) |
 
 ## NAO
 

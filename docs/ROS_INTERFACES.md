@@ -16,6 +16,10 @@ These are the interfaces that robot behaviors use.
 | `/robot_utterance` | topic `std_msgs/String` | `Speak` (tree node) | Each robot line, when it starts to be said |
 | `/robot_filler` | topic `std_msgs/String` | `WithFillers` (tree node) | Each conversational filler ("Hmm…"), when it starts to be said; kept off `/robot_utterance` because a filler is not a line of the conversation ([Conversational fillers](behaviors/fillers.md)) |
 | `/barge_in` | topic `ros2_dialog_interfaces/msg/BargeIn` | `Speak` | The user cut the robot off (experimental): `utterance` (the text cut short) and `spoken_ms` (`uint32`, how long it had been said, in ms) |
+| `/interaction/say` | action `simple_hri_interfaces/action/Say` | `/basic_skills` | Say a text ([basic skills](#the-basic-skills)) |
+| `/interaction/listen` | action `simple_hri_interfaces/action/Listen` | `/basic_skills` | Listen once and transcribe |
+| `/interaction/yesno` | service `simple_hri_interfaces/srv/YesNo` | `/basic_skills` | Whether a sentence says yes or no |
+| `/interaction/extract` | service `simple_hri_interfaces/srv/Extract` | `/basic_skills` | The values of one kind of thing in a sentence |
 
 `/interaction_intelligence` reads `/robot_utterance` and `/robot_filler` for the transcript, where
 the fillers are marked `filler`; the GUI also reads `/robot_utterance`.
@@ -112,6 +116,41 @@ control cycle (the voice and the listening are halted) and returns `canceled` wi
 | `behavior` | `string` | The running dialogue behavior (e.g. `SlotFilling`), while `RUNNING` |
 | `phase` | `string` | Its phase, while `RUNNING` |
 
+### The basic skills
+
+Besides holding conversations, the interaction system offers the four basic skills of the speech
+capability, so that the robot's behaviors use the interaction system and never simple_hri
+directly. Their types are simple_hri's, so a client of simple_hri moves to the interaction system
+by changing only the names (e.g. the interaction nodes of `social_bt_nodes` use these names by
+default). The node `/basic_skills` maps each one to the engine that the launch configuration
+chose for it ([LAUNCH_ARGUMENTS.md](LAUNCH_ARGUMENTS.md#the-basic-skills)):
+
+| Skill | Request | Result | Engine |
+|---|---|---|---|
+| `/interaction/say` | `text` | `success`, `message`; feedback `remaining` (s) | The speech capability (`/tts_action`) |
+| `/interaction/listen` | `max_wait` (s; 0: the server's default) | `success`, `timed_out`, `text`, `message`; feedback `status` | The speech capability (`/stt_action`) |
+| `/interaction/yesno` | `text` | `result`: `YES`, `NO`, `UNKNOWN` or `ERROR: ...` | `yesno`: the system's model, a simple_hri engine, or none |
+| `/interaction/extract` | `interest` (e.g. `drink`), `text` | `result`: the values, separated by `;`, `NONE` or `ERROR: ...` | `extract`: the system's model, a simple_hri engine, or none |
+
+The interaction system owns the voice and the microphone. While a conversation is in progress (a
+goal of `/dialog/execute_task` accepted, executing or being cancelled), a goal of
+`/interaction/say` or `/interaction/listen` is aborted at once with `success` false and the
+reason in `message`; a goal in progress when a conversation starts is cancelled in the speech
+capability and aborted in the same way. Two clients that speak at once would talk over each
+other, and a conversation must not lose its turns to another client's listening. Yes/no and
+extract use neither, so they are served at any time. Canceling a goal cancels it in the speech
+capability, and the speech capability's feedback is forwarded.
+
+With the system's model, a bare yes or no (the whole sentence, normalised, one of the language's
+`yes_words` or `no_words`) is read without asking the model; any other sentence goes to the model,
+and the result is `ERROR: No answer from the model` when it gives no usable answer. For extract,
+the model lists every thing the sentence mentions, says what each one is and whether it is of the
+kind asked for, and the values are those judged of the kind: judging the things one by one keeps
+the values of other kinds out (a drink is not returned when the kind is food). A value that is only
+the word of the kind (`drinks` in "what drinks do you have?") is dropped. The questions are
+`detect_yes_no` and `extract_interest` ([PROMPTS.md](PROMPTS.md)), asked without the context of a
+conversation.
+
 ## Inside the interaction system
 
 | Name | Type | Server / publisher | Client / subscriber | Purpose |
@@ -124,6 +163,8 @@ control cycle (the voice and the listening are halted) and returns `canceled` wi
 | `/interaction/skill_trace` | topic `std_msgs/String` (JSON) | `/interaction_intelligence` | tools, evaluation | Every skill asked, with its timing and its LLM calls (fields below the table) |
 | `/interaction/urgency` | topic `std_msgs/String` (JSON) | `/interaction_intelligence` | the robot's architecture | An urgency in the user's turn: the conversation is handed over to a person ([Urgencies](behaviors/urgencies.md)). JSON with `dialogue_id`, `user_text` and `time` (seconds since the epoch) |
 | `/llm/error` | topic `ros2_llm_interfaces/msg/LlmError` | `/interaction_intelligence` | the GUI's Monitor | A question the model could not answer (the interpretation server unavailable, no answer in time, the model down, an invalid answer); the conversation goes on with its fallback |
+| `/interaction/_intelligence/yesno`, `/interaction/_intelligence/extract` | services `simple_hri_interfaces/srv/YesNo`, `Extract` | `/interaction_intelligence` | `/basic_skills` | Yes/no and extract answered by the system's model (hidden names: clients use `/interaction/yesno` and `/interaction/extract`) |
+| `/interaction/_simple_hri/yesno_service`, `/interaction/_simple_hri/extract_service` | services `YesNo`, `Extract` | the simple_hri nodes started for them (`yesno_service_node`, `extract_service_node` or `llm_local_node`) | `/basic_skills` | Yes/no and extract answered by a simple_hri engine, remapped to hidden names |
 | lifecycle services of `/interaction_orchestrator` and the runners | `lifecycle_msgs` | | `mission_executor` | Activation |
 
 The JSON of `/interaction/skill_trace` has `dialogue_id`, `skill`, `label`, `success`, `time_s`,
@@ -146,13 +187,14 @@ is no budget, and each call waits at most `llm_timeout`.
 ## Speech (simple_hri)
 
 Speech, the low-level sub-capability that the trees call to listen and to speak, is provided by
-simple_hri ([SPEECH.md](SPEECH.md)).
+simple_hri ([SPEECH.md](SPEECH.md)). Only the interaction system calls these interfaces: the rest of
+the robot uses its [basic skills](#the-basic-skills).
 
 | Name | Type | Server / publisher | Used by |
 |---|---|---|---|
-| `/stt_action` | action `simple_hri_interfaces/action/Listen` (goal `max_wait`; result `success`, `timed_out`, `text`, `message`) | simple_hri `stt_faster_whisper` or `stt_whisper` (node `stt_service_node`) | `Listen` |
+| `/stt_action` | action `simple_hri_interfaces/action/Listen` (goal `max_wait`; result `success`, `timed_out`, `text`, `message`) | simple_hri `stt_faster_whisper` or `stt_whisper` (node `stt_service_node`) | `Listen`, `/basic_skills` |
 | `/listened_text` | topic `std_msgs/String` | simple_hri's speech-to-text | `/interaction_intelligence` |
-| `/tts_action` | action `simple_hri_interfaces/action/Say` (goal `text`; result `success`, `message`) | simple_hri `tts_piper` or `tts_mms` (node `tts_service_node`) | `Speak`, `WithFillers` |
+| `/tts_action` | action `simple_hri_interfaces/action/Say` (goal `text`; result `success`, `message`) | simple_hri `tts_piper` or `tts_mms` (node `tts_service_node`) | `Speak`, `WithFillers`, `/basic_skills` |
 | `/transcription` | topic `std_msgs/String` | typed text (the GUI's composer, tests) | `/interaction_intelligence` |
 | `/is_speaking` | topic `std_msgs/Bool` (reliable, transient local) | `Speak`, `WithFillers` | the NAO's gesture managers and eye LEDs, the GUI |
 

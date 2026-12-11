@@ -73,6 +73,7 @@ other side ([evaluation/doc/EXPERIMENTS.md](../evaluation/doc/EXPERIMENTS.md#rul
 | `detect_urgency` | Understanding | `cancel_check`, first on every user turn: whether the user tells of something happening now that needs a person ([Urgencies](behaviors/urgencies.md)) |
 | `detect_cancel_intent`, `classify_cancel_reply` | Understanding | `cancel_check`: the cancel request, and the answer to the confirmation |
 | `cancel_confirmed_response` | Generation | `cancel_check`: the closing after a confirmed cancellation (the question whether the user wants to stop is the fixed phrase `cancel_ask`; the template `ask_cancel_confirmation` is kept but no longer called) |
+| `detect_yes_no`, `extract_interest` | Understanding | The basic skills `/interaction/yesno` (`yes`, `no` or `unknown`; a bare yes or no is read without the model) and `/interaction/extract` (the values of one kind of thing, as the person said them: every thing mentioned is judged of the kind or not), asked outside any conversation and without its context ([basic skills](ROS_INTERFACES.md#the-basic-skills)) |
 
 Notes on some of the templates:
 

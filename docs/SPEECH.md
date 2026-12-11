@@ -72,6 +72,10 @@ Start the interaction system without speech nodes (`main.launch.py speech:=none`
 The simulation of the evaluation does exactly this: `interaction_sim`'s harness serves simple_hri's
 actions and plays the user ([evaluation/README.md](../evaluation/README.md)).
 
+The basic skills `/interaction/say` and `/interaction/listen` are forwarded to the same actions
+(the parameters `tts_action` and `stt_action` of `basic_skills`), so the rest of the robot keeps
+using the interaction system's names whatever serves the speech.
+
 ## Testing the speech alone
 
 ```sh

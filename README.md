@@ -204,7 +204,7 @@ How to start it and what it offers are in its
 
 ## Using it from robot behaviors
 
-The rest of the robot sees one action and one topic. [INTEGRATING.md](docs/INTEGRATING.md)
+To hold conversations, the rest of the robot sees one action and one topic. [INTEGRATING.md](docs/INTEGRATING.md)
 explains the integration step by step, and [ROS_INTERFACES.md](docs/ROS_INTERFACES.md) lists
 every interface.
 
@@ -221,6 +221,15 @@ The optional fields of the goal are `dialog_mode`, `frame_schema_json`
 (`max_turns`, `max_silence`, `max_stalled` and the others listed in
 [ROS_INTERFACES.md](docs/ROS_INTERFACES.md#dialogtask-goal)). A limit left unset takes the
 system's value.
+
+For the single steps around a conversation, the interaction system also offers four basic
+skills with simple_hri's types: `/interaction/say` and `/interaction/listen` (actions),
+`/interaction/yesno` and `/interaction/extract` (services). The robot's behaviors use these and
+never simple_hri directly: the interaction system forwards them to its speech capability or
+answers them with the engine its launch configuration chose, and refuses to speak or listen for
+another client while it holds a conversation
+([ROS_INTERFACES.md](docs/ROS_INTERFACES.md#the-basic-skills)). The interaction nodes of
+`social_bt_nodes` use them by default.
 
 From a robot's Behavior Tree, the `ExecuteDialog` node of
 [`dialostack_bt_client`](dialostack_bt_client/README.md) sends the goal and writes its result to

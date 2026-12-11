@@ -367,6 +367,25 @@ simple_hri's defaults; its README lists every parameter of every backend.
 | `tts_mms` (`tts_service_node`) | `lang_code` | `speech.mms_voice` of the language file (`eng`, `spa`) |
 | | `use_gpu`, `play_sound` | `true` |
 
+## basic_skills
+
+The node of the basic skills ([ROS_INTERFACES.md](ROS_INTERFACES.md#the-basic-skills)).
+`interaction_system.launch.py` sets `yesno` and `extract` from its launch arguments; the others
+keep their defaults.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `yesno`, `extract` | `interaction` | Who answers the skill: `interaction` (the intelligence, `/interaction/_intelligence/...`), `simple_hri` (`/interaction/_simple_hri/...`) or `none` (not offered) |
+| `tts_action`, `stt_action` | `/tts_action`, `/stt_action` | The speech capability that say and listen are forwarded to |
+| `dialog_action` | `/dialog/execute_task` | The conversations: while a goal of it is alive, say and listen are refused |
+| `service_timeout` | `60.0` | The longest wait for the answer of yes/no or extract (s) |
+| `server_wait` | `5.0` | The longest wait for the speech capability or the service of yes/no or extract to be available (s) |
+
+With `yesno` or `extract` set to a simple_hri engine, `main.launch.py` starts its node with
+`prompt_file` `prompts_<language>.yaml` (`es` or `en`), the model of `yesno_model` or
+`extract_model` (`model` or `model_id`; empty: the engine's default) and, for `ollama`, `host`
+from `ollama_host`; `keywords` gets only `language`.
+
 ## The perception of the user
 
 The lip activity (barge-in) and the emotion are skills of the perception system

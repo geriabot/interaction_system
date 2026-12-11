@@ -134,6 +134,7 @@ or in VS Code with the Draw.io Integration extension, and save it to the same fi
 | | Behavior runners (`/interaction_slot_filling`, `/interaction_explanation`, `/interaction_quiz`, `/interaction_procedure`, `/interaction_roleplay`, `/interaction_grounded_qa`, `/interaction_questionnaire`, `/interaction_topic_chat`) | One lifecycle node per dialogue behavior, which ticks its Behavior Tree while active |
 | | `/interaction_intelligence` | Answers the skills of the trees and the choice of the dialogue behavior: asks their questions to the interpretation server, checks the material of the request, applies the answers to the state of the conversation, and writes the transcript. It talks to no model itself |
 | | `/interaction/interpretation_server` (koch2) | Builds the prompt of each question from the system's templates and the arguments it receives, asks the model of the question's route, and returns its text |
+| | `/basic_skills` | Serves the basic skills of the interaction system for the rest of the robot (`/interaction/say`, `/interaction/listen`, `/interaction/yesno`, `/interaction/extract`): forwards them to the speech capability, to the intelligence or to a simple_hri engine, and refuses speaking and listening while a conversation is in progress ([ROS_INTERFACES.md](ROS_INTERFACES.md#the-basic-skills)) |
 | Speech sub-capability | simple_hri (`stt_faster_whisper` or `stt_whisper`, `tts_piper` or `tts_mms`) | Listens and speaks on request ([SPEECH.md](SPEECH.md)) |
 | Perception (the perception system, `perception_system`) | `/perception_system`, `/lip_activity_detector`, `/emotion_detector` | The state of the user, served on request; the lip activity as a stream for barge-in |
 
@@ -523,6 +524,12 @@ former LLM gateway (`ros2_llm_manager`) is still in the repository, but it is no
   `Listen` asks it to listen, and `Speak` (and `WithFillers`, for the conversational fillers) asks
   it to speak, through simple_hri's actions `/stt_action` and `/tts_action`. Both nodes publish
   `/is_speaking` for the embodiment ([SPEECH.md](SPEECH.md)).
+- The rest of the robot does not call simple_hri: it uses the basic skills of the interaction
+  system, served by `/basic_skills` under the interaction system's names with simple_hri's
+  types. The interaction system is then the only client of the voice and the microphone, so it
+  can refuse a request to speak or listen while it holds a conversation, and the engine of each
+  skill (the system's model or a simple_hri engine) is a choice of its launch configuration
+  ([ROS_INTERFACES.md](ROS_INTERFACES.md#the-basic-skills)).
 - User perception is the perception system ([perception_system](https://github.com/geriabot/perception_system)), a separate, optional capability with
   its own workspace, used through a service (`/perception_system/get_user_state`, the state of
   the user) and a topic (`/user_speaking`, the lip activity, for barge-in). Without it, the

@@ -97,6 +97,23 @@ any other capability; koch2's runners already put the `rclcpp::Node` that
 `ExecuteDialog` needs on the blackboard. Since the interaction system is itself built on
 koch2, both can run in the same robot, each with its own `mission_executor`.
 
+### Single steps: the basic skills
+
+A step that only needs to say a sentence, listen once, read a yes or no, or pick a value out of
+a sentence uses the basic skills, not a conversation: `/interaction/say`, `/interaction/listen`,
+`/interaction/yesno` and `/interaction/extract`, with simple_hri's types
+([ROS_INTERFACES.md](ROS_INTERFACES.md#the-basic-skills)). The interaction nodes of
+`social_bt_nodes` (`Speak`, `Listen`, `AskYesNoQuestion`, `Extract`...) use them by default, as
+koch2's example `collect_order.xml` does. Call the interaction system, never simple_hri: it
+refuses to speak or listen while it holds a conversation, so a step never talks over one.
+
+```bash
+ros2 action send_goal /interaction/say simple_hri_interfaces/action/Say "{text: 'Hello'}"
+ros2 service call /interaction/yesno simple_hri_interfaces/srv/YesNo "{text: 'Yes, please'}"
+ros2 service call /interaction/extract simple_hri_interfaces/srv/Extract \
+  "{interest: 'drink', text: 'A coffee and a croissant'}"
+```
+
 ## Goals for every dialogue behavior
 
 **Slot filling** collects data and confirms it:
