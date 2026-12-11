@@ -1725,3 +1725,45 @@ interaction_intelligence:
         - {language} only. No markdown. No greeting. Return raw text only.
         - {address}
         - ONE sentence, ≤12 words. Warm, no drama. Leave the door open.
+
+      # ==== Basic skills (/interaction/yesno, /interaction/extract) ====
+
+      detect_yes_no: |
+        Decide whether a person's sentence says yes or no.
+
+        - "yes": an affirmative answer ("yes", "sure", "of course", "I'm ready",
+          "go ahead"), even with more words after it.
+        - "no": a negative answer ("no", "not yet", "I'd rather not", "wait a
+          moment").
+        - "unknown": neither, or both, or the sentence does not answer anything.
+
+        The sentence may be in any language.
+
+        SENTENCE: "{user_text}"
+
+        Output strict JSON only: {{"answer": "yes" | "no" | "unknown"}}
+
+      extract_interest: |
+        Pick out from a person's sentence the values of one kind of thing.
+
+        KIND OF THING: "{interest}"
+        SENTENCE: "{user_text}"
+
+        List every thing that the sentence mentions (objects, foods, drinks, places,
+        people, names...), one entry per thing:
+        - "text": the thing in the person's own words, in the language of the
+          sentence, without the words around it that are not part of it ("just",
+          "only", "I want", "please").
+        - "what": what that thing is, in two or three words.
+        - "of_kind": true only when that thing is a "{interest}"; false otherwise.
+
+        A word that only names the kind is not a thing of the sentence. When the
+        sentence mentions nothing, return an empty list; never invent a thing that
+        it does not mention.
+
+        For example, with the kind "vegetable", "carrots, a cake and two tomatoes"
+        gives three entries: "carrots" (a vegetable, true), "a cake" (a dessert,
+        false) and "two tomatoes" (a vegetable, true).
+
+        Output strict JSON only:
+        {{"mentions": [{{"text": "<thing>", "what": "<what it is>", "of_kind": true | false}}, ...]}}

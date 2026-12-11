@@ -971,6 +971,34 @@ class PromptBuilder:
         return self._t("classify_cancel_reply", user_text=user_text, task=task or "(not given)",
                        request=request or "(not given)"), schema
 
+    # ==== Basic skills ====
+
+    def detect_yes_no(self, user_text: str) -> tuple[str, dict]:
+        # Without the context of a dialogue: the basic skills serve requests from outside
+        # the conversations (/interaction/yesno)
+        schema = {
+            "type": "object",
+            "properties": {"answer": {"type": "string", "enum": ["yes", "no", "unknown"]}},
+            "required": ["answer"],
+        }
+        return self._t("detect_yes_no", user_text=user_text), schema
+
+    def extract_interest(self, interest: str, user_text: str) -> tuple[str, dict]:
+        # Every thing mentioned, each with what it is and whether it is of the kind: judging the
+        # things one by one keeps the values of other kinds out (a drink asked as a food).
+        mention = {
+            "type": "object",
+            "properties": {"text": {"type": "string"}, "what": {"type": "string"},
+                           "of_kind": {"type": "boolean"}},
+            "required": ["text", "what", "of_kind"],
+        }
+        schema = {
+            "type": "object",
+            "properties": {"mentions": {"type": "array", "items": mention}},
+            "required": ["mentions"],
+        }
+        return self._t("extract_interest", interest=interest, user_text=user_text), schema
+
     def ask_cancel_confirmation(self, task: str, ctx: DialogContext | None = None) -> str:
         return self._inject(self._t("ask_cancel_confirmation", task=task), ctx)
 

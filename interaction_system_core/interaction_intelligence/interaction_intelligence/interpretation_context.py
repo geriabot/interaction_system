@@ -115,6 +115,9 @@ QUESTIONS = {
     "classify_cancel_reply": ("classify_cancel_reply", "classify_cancel_reply", "json"),
     "cancel_confirmed_response": ("cancel_confirmed_response", "cancel_confirmed_response",
                                   "text"),
+    # Basic skills (/interaction/yesno, /interaction/extract)
+    "detect_yes_no": ("detect_yes_no", "detect_yes_no", "json"),
+    "extract_interest": ("extract_interest", "extract_interest", "json"),
 }
 
 # The name of a question in the client's own routing (LLMDialogClient.questions()), where it

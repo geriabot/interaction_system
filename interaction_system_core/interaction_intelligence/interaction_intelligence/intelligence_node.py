@@ -1,5 +1,5 @@
-# Copyright 2026 Álvaro Quintana Camacho
-# Copyright 2026 Rodrigo Pérez-Rodríguez
+# Copyright 2026 Ãlvaro Quintana Camacho
+# Copyright 2026 Rodrigo PÃ©rez-RodrÃ­guez
 #
 # Licensed under the MIT License. See the LICENSE file of the repository.
 
@@ -19,32 +19,38 @@ fails. It talks to no model itself and keeps no state of the dialogue between ca
 Services:
   /interaction/ask_intelligence              (interaction_system_interfaces/srv/AskIntelligence)
   /interaction/ask_intelligence_for_behavior (interaction_system_interfaces/srv/AskForDialogueBehavior)
+  /interaction/_intelligence/yesno   (simple_hri_interfaces/srv/YesNo)
+  /interaction/_intelligence/extract (simple_hri_interfaces/srv/Extract)
+                          — the basic skills yes/no and extract, asked by the node
+                          basic_skills (/interaction/yesno, /interaction/extract) when the
+                          system's own model answers them (hidden names: the clients use
+                          the public ones)
 
 Topics consumed:
-  /listened_text, /transcription (String) — what the user says: simple_hri's
+  /listened_text, /transcription (String) â what the user says: simple_hri's
                           transcriptions and typed text; cleaned and republished.
-  /robot_utterance        (String) — what the robot says (transcript).
-  /robot_filler           (String) — the conversational fillers it says (transcript, marked).
-  /interaction/user_turn  (String) — the user utterances taken as turns (transcript).
+  /robot_utterance        (String) â what the robot says (transcript).
+  /robot_filler           (String) â the conversational fillers it says (transcript, marked).
+  /interaction/user_turn  (String) â the user utterances taken as turns (transcript).
 
 Topics published:
-  /interaction/user_utterance (String) — the transcriptions that are not noise.
-  /interaction/skill_trace    (String) — JSON per skill asked: dialogue, skill, label,
+  /interaction/user_utterance (String) â the transcriptions that are not noise.
+  /interaction/skill_trace    (String) â JSON per skill asked: dialogue, skill, label,
                                          success, time (s), and its calls to the model that
                                          timed out or were not made (llm_timeouts,
                                          llm_skipped); for diagnosis and evaluation.
-  /interaction/urgency        (String) — JSON when a dialogue is handed over to a person
+  /interaction/urgency        (String) â JSON when a dialogue is handed over to a person
                                          because of an urgency in the user's turn
                                          (dialogue_id, user_text, time): for the robot's
                                          architecture, which alerts a person.
 
 Downstream clients:
   /perception_system/get_user_state (perception_system_interfaces/srv/GetUserState,
-                         optional) — the state of the user (emotion) for the context of the
+                         optional) â the state of the user (emotion) for the context of the
                          questions, from the perception system
-  /interaction/interpretation/interpret (koch2/srv/Interpret) — the questions
+  /interaction/interpretation/interpret (koch2/srv/Interpret) â the questions
                          to the model (parameter interpretation_service)
-  /interaction/interpretation/cancel    (koch2/srv/CancelInterpretation) — the
+  /interaction/interpretation/cancel    (koch2/srv/CancelInterpretation) â the
                          questions in progress of a dialogue that has ended
 """
 
@@ -71,6 +77,7 @@ from koch2.srv import CancelInterpretation, Interpret
 from ros2_llm_interfaces.msg import LlmError
 from interaction_system_interfaces.srv import AskForDialogueBehavior, AskIntelligence
 from perception_system_interfaces.srv import GetUserState
+from simple_hri_interfaces.srv import Extract, YesNo
 
 from .dialog_context import DialogContext, Resource, UserState
 from .languages import LanguageFileError, UnknownLanguageError, load_language
@@ -78,6 +85,7 @@ from .interpretation_context import (ContextError, InterpretationPromptBuilder, 
                                      interpret_request)
 from .llm_client import (CallLimits, LLMDialogClient, default_ack_phrases,
                          default_filler_phrases, default_timeout_prompt)
+from .basic_skills import BASIC_EXTRACT_SERVICE, BASIC_YESNO_SERVICE, extract_result, yesno_result
 from .selection import choice_context, decide_behavior
 from .skills import SkillEnv, SkillInput, get_mode, get_skill
 from .skills.common import parse_resources
@@ -137,6 +145,11 @@ class InteractionIntelligence(Node):
             self._on_ask_behavior,
             callback_group=self._cb,
         )
+        # The basic skills yes/no and extract, when the system's own model answers them
+        # (basic_skills.py serves the public names and forwards here)
+        self.create_service(YesNo, BASIC_YESNO_SERVICE, self._on_yesno, callback_group=self._cb)
+        self.create_service(Extract, BASIC_EXTRACT_SERVICE, self._on_extract,
+                            callback_group=self._cb)
 
         self._utterance_pub = self.create_publisher(String, "/interaction/user_utterance", 10)
         self._trace_pub = self.create_publisher(String, "/interaction/skill_trace", 50)
@@ -321,7 +334,7 @@ class InteractionIntelligence(Node):
                 broken.append(f"{name}: format-string error: {exc}")
         if broken:
             for line in broken:
-                self.get_logger().fatal(f"Bad prompt template — {line}")
+                self.get_logger().fatal(f"Bad prompt template â {line}")
             raise RuntimeError(
                 "Invalid format strings in prompts.yaml. Literal '{' and '}' must be doubled."
             )
@@ -443,6 +456,38 @@ class InteractionIntelligence(Node):
             self.get_logger().error(
                 f"Skill {req.skill} failed: {type(exc).__name__}: {exc}\n{traceback.format_exc()}"
             )
+        return res
+
+    # ==== BASIC SKILLS ====
+
+    def _basic_client(self):
+        """The LLM client of a basic skill: outside any dialogue, each call bounded by
+        llm_timeout."""
+        return self._llm_for("basic_skills", CallLimits(self._llm_timeout, 0.0), "none")
+
+    def _on_yesno(self, req, res):
+        """/interaction/yesno answered by the system's model: YES, NO, UNKNOWN or ERROR: ...,
+        as simple_hri answers it."""
+        try:
+            answer = self._basic_client().detect_yes_no(req.text) if req.text.strip() else ""
+        except Exception as exc:  # a test double without the skill, an unexpected failure
+            self.get_logger().error(f"yes/no: {exc}")
+            answer = None
+        res.result = yesno_result(req.text, answer)
+        self._log(f"yes/no of \"{req.text}\": {res.result}")
+        return res
+
+    def _on_extract(self, req, res):
+        """/interaction/extract answered by the system's model: the values joined by ';',
+        NONE, or ERROR: ..., as simple_hri answers it."""
+        try:
+            values = (self._basic_client().extract_interest(req.interest, req.text)
+                      if req.text.strip() and req.interest.strip() else [])
+        except Exception as exc:
+            self.get_logger().error(f"extract: {exc}")
+            values = None
+        res.result = extract_result(req.interest, req.text, values)
+        self._log(f"extract {req.interest!r} of \"{req.text}\": {res.result}")
         return res
 
     def _on_ask_behavior(self, req, res):
@@ -673,7 +718,7 @@ class InteractionIntelligence(Node):
         except Exception:
             pass
         self._transcript_write(
-            f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} — New dialog ===\nTask: {task}\n\n"
+            f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} â New dialog ===\nTask: {task}\n\n"
         )
 
     def _transcript_line(self, role: str, text: str) -> None:
@@ -688,7 +733,7 @@ class InteractionIntelligence(Node):
                 return
             self._transcript_dialogue = None
         self._transcript_write(
-            f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} — Ended: {outcome} ({turns} turns) ===\n"
+            f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} â Ended: {outcome} ({turns} turns) ===\n"
             f"Final frame: {data}\n"
         )
 

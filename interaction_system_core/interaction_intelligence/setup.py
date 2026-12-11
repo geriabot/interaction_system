@@ -33,6 +33,7 @@ setup(
         "console_scripts": [
             "interaction_intelligence = interaction_intelligence.intelligence_node:main",
             "interpretation_warmup = interaction_intelligence.interpretation_warmup:main",
+            "basic_skills = interaction_intelligence.basic_skills:main",
         ],
     },
 )

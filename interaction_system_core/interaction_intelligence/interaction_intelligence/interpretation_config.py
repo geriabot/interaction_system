@@ -80,6 +80,17 @@ def node_parameters(params_files: list[str], node: str) -> dict:
     return out
 
 
+def with_routes(params_files: list[str], extra: dict[str, str]) -> list[str]:
+    """The intelligence's routes ("question=model") of the parameter files, with `extra`
+    ({question: model}; an empty model is left out) added: a route of the files for one of
+    those questions is replaced. The launch file uses it to send the basic skills to the model
+    chosen for them (yesno_model, extract_model)."""
+    extra = {q: m.strip() for q, m in extra.items() if m and m.strip()}
+    routes = [e.strip() for e in node_parameters(params_files, INTELLIGENCE).get("routes") or []
+              if e and e.strip() and e.partition("=")[0].strip() not in extra]
+    return routes + [f"{q}={m}" for q, m in extra.items()]
+
+
 KEY_VARIABLES = {"openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY",
                  "claude": "ANTHROPIC_API_KEY"}
 

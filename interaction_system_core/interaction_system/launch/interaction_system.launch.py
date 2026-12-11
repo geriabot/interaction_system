@@ -14,6 +14,9 @@ from interaction_intelligence (and interaction_ablations, for the LLM-led baseli
 templates from prompts.yaml. interpretation:=false starts no server (another one serves the
 questions, or the intelligence uses a test double: llm_client_factory).
 
+basic_skills serves the basic skills (/interaction/say, /interaction/listen, /interaction/yesno,
+/interaction/extract) for the rest of the robot; yesno and extract say who answers each.
+
 The speech capability (simple_hri) is started apart: main.launch.py starts everything.
 """
 
@@ -29,7 +32,13 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 from interaction_intelligence.interpretation_config import (server_environment,
-                                                            server_parameters, warmup_of)
+                                                            server_parameters, warmup_of,
+                                                            with_routes)
+
+# The questions of the basic skills yes/no and extract to the system's model (the methods of
+# LLMDialogClient), for their routes when a model is chosen for them
+BASIC_QUESTIONS = {'yesno': 'detect_yes_no', 'extract': 'extract_interest'}
+BASIC_ENGINES = ('interaction', 'simple_hri', 'none')
 
 
 def interpretation_server(context, params_files: list[str]) -> list:
@@ -92,6 +101,25 @@ def ollama_override(value: str) -> str:
     return f.name
 
 
+def basic_routes(context, params: list[str]) -> str:
+    """A parameter file that routes the basic skills answered by the system's model to the
+    model chosen for them (yesno_model, extract_model), applied last; '' when none is chosen."""
+    extra = {}
+    for skill, question in BASIC_QUESTIONS.items():
+        engine = LaunchConfiguration(skill).perform(context)
+        if engine not in BASIC_ENGINES:
+            raise RuntimeError(f"{skill}: {', '.join(BASIC_ENGINES)}, not '{engine}'")
+        model = LaunchConfiguration(f'{skill}_model').perform(context).strip()
+        if engine == 'interaction' and model:
+            extra[question] = model
+    if not extra:
+        return ''
+    routes = with_routes(params, extra)
+    with tempfile.NamedTemporaryFile('w', suffix='_basic_routes.yaml', delete=False) as f:
+        yaml.safe_dump({'interaction_intelligence': {'ros__parameters': {'routes': routes}}}, f)
+    return f.name
+
+
 def launch_setup(context):
     params = [LaunchConfiguration('params_file').perform(context)]
     # When launched from the GUI, DIALOSTACK_GUI_PARAMS points to a YAML generated from the
@@ -103,6 +131,11 @@ def launch_setup(context):
     ollama = ollama_override(LaunchConfiguration('ollama_host').perform(context))
     if ollama:
         params.append(ollama)
+    # The models chosen for the basic skills answered by the system's model: routes of their
+    # questions, after the files
+    routes = basic_routes(context, params)
+    if routes:
+        params.append(routes)
 
     # Overrides given by the launch arguments (empty: the value of the parameter files)
     language = LaunchConfiguration('language').perform(context)
@@ -124,7 +157,16 @@ def launch_setup(context):
         parameters=[LaunchConfiguration('prompts_file').perform(context)] + params
         + intelligence_override,
     )
-    nodes = [mission_executor, intelligence]
+    # The basic skills (say, listen, yes/no, extract) for the rest of the robot
+    basic_skills = Node(
+        package='interaction_intelligence',
+        executable='basic_skills',
+        name='basic_skills',
+        output='screen',
+        parameters=[{'yesno': LaunchConfiguration('yesno').perform(context),
+                     'extract': LaunchConfiguration('extract').perform(context)}],
+    )
+    nodes = [mission_executor, intelligence, basic_skills]
     if LaunchConfiguration('interpretation').perform(context).lower() in ('true', '1', 'yes'):
         nodes += interpretation_server(context, params)
     return nodes
@@ -167,5 +209,22 @@ def generate_launch_description():
                         'parameter files (127.0.0.1:11434, Ollama on this computer); '
                         'localhost:11439 is a GPU server through its SSH tunnel '
                         '(docs/GPU_SERVER.md)'),
+        DeclareLaunchArgument(
+            'yesno', default_value='interaction',
+            description='Who answers /interaction/yesno: interaction (the system\'s model), '
+                        'simple_hri (a simple_hri node that serves /interaction/_simple_hri/'
+                        'yesno_service, started by main.launch.py) or none (not offered)'),
+        DeclareLaunchArgument(
+            'extract', default_value='interaction',
+            description='Who answers /interaction/extract: interaction, simple_hri or none, '
+                        'as yesno'),
+        DeclareLaunchArgument(
+            'yesno_model', default_value='',
+            description='With yesno:=interaction, the model of the binding\'s provider that '
+                        'answers it (empty: the model of the questions, llm_model)'),
+        DeclareLaunchArgument(
+            'extract_model', default_value='',
+            description='With extract:=interaction, the model that answers it, as '
+                        'yesno_model'),
         OpaqueFunction(function=launch_setup),
     ])

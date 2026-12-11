@@ -1364,6 +1364,56 @@ class LLMDialogClient:
             return self._fb["cancel_ok"]
         return res
 
+    # ==== BASIC SKILLS (/interaction/yesno, /interaction/extract) ====
+
+    def detect_yes_no(self, user_text: str) -> str | None:
+        """Whether a sentence says yes or no: "yes", "no" or "unknown", or None when the model
+        gave no usable answer and the sentence is not a bare yes or no. A bare yes or no (the
+        whole sentence, normalised, one of the language's yes_words or no_words) is read
+        without the model, as in classify_cancel_reply."""
+        bare = local_yes_no(user_text, self.language)
+        if bare:
+            return bare
+        prompt, schema = self._pb.detect_yes_no(user_text)
+        for _ in range(self.MAX_RETRIES):
+            raw = self._call_nlu(prompt, schema, max_tokens=20)
+            if not raw:
+                continue
+            try:
+                answer = parse_loose_json(raw).get("answer")
+            except Exception:
+                continue
+            if answer in ("yes", "no", "unknown"):
+                return answer
+            self.model_status = False  # JSON, but not one of the answers asked for
+        return None
+
+    def extract_interest(self, interest: str, user_text: str) -> list[str] | None:
+        """The values of one kind of thing (`interest`, e.g. "drink") that a sentence mentions,
+        as the person said them; [] when it mentions none; None when the model gave no usable
+        answer. The model lists every thing the sentence mentions and judges whether each is of
+        the kind; the values are those judged of the kind, except the word of the kind itself
+        ("what drinks do you have?" names no drink)."""
+        prompt, schema = self._pb.extract_interest(interest, user_text)
+        kind = normalize_text(interest)
+        kind_words = {kind, kind + "s", kind + "es"}
+        for _ in range(self.MAX_RETRIES):
+            raw = self._call_nlu(prompt, schema, max_tokens=300)
+            if not raw:
+                continue
+            try:
+                mentions = parse_loose_json(raw).get("mentions")
+            except Exception:
+                continue
+            if isinstance(mentions, list) and all(
+                    isinstance(m, dict) and isinstance(m.get("text"), str)
+                    and isinstance(m.get("of_kind"), bool) for m in mentions):
+                return [m["text"].strip() for m in mentions
+                        if m["of_kind"] and m["text"].strip()
+                        and normalize_text(m["text"]) not in kind_words]
+            self.model_status = False
+        return None
+
     # ==== TRANSPORT ====
 
     def _infer_limited(self, op: str, sid: str, prompt: str, max_tokens: int,

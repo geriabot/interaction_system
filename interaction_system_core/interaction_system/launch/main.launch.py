@@ -12,6 +12,11 @@ server, which asks the model), with the shared app_params.yaml. This is what the
 
 The speech capability is simple_hri: actions that listen and speak when the behaviors ask
 (faster-whisper with Silero VAD and Piper by default, or Whisper and MMS-TTS).
+
+The rest of the robot uses the basic skills of the interaction system (/interaction/say, listen,
+yesno, extract), never simple_hri directly; yesno and extract name the engine of each:
+
+  ros2 launch interaction_system main.launch.py yesno:=keywords extract:=ollama
 """
 
 import os
@@ -59,6 +64,69 @@ def noise_margin(value):
         return float(value)
     except ValueError:
         raise RuntimeError(f'background_noise: low, medium, high or a number of dB, not {value!r}')
+
+
+# The engines of the basic skills yes/no and extract (/interaction/yesno, /interaction/extract):
+# interaction (the system's own model), none, or one of simple_hri's, started here and reached
+# by the node basic_skills under a hidden name (the clients use only the interaction system's)
+SIMPLE_HRI_ENGINES = {
+    'yesno': ('keywords', 'local', 'ollama', 'hf', 'openai'),
+    'extract': ('local', 'ollama', 'hf', 'openai'),
+}
+# The default model of each simple_hri engine (its launch file's defaults)
+SIMPLE_HRI_MODELS = {'local': 'Qwen/Qwen2.5-1.5B-Instruct', 'ollama': 'qwen2.5:7b',
+                     'hf': 'meta-llama/Meta-Llama-3-8B-Instruct', 'openai': 'gpt-4.1-mini'}
+SIMPLE_HRI_SERVICES = {'yesno': '/interaction/_simple_hri/yesno_service',
+                       'extract': '/interaction/_simple_hri/extract_service'}
+
+
+def basic_skill_nodes(context, stt_language: str) -> tuple[list, dict]:
+    """The simple_hri nodes of the basic skills yes/no and extract whose engine is one of
+    simple_hri's, and the engine of each for the node basic_skills (interaction, simple_hri or
+    none)."""
+    chosen, nodes, local = {}, [], {}
+    for skill, engines in SIMPLE_HRI_ENGINES.items():
+        engine = LaunchConfiguration(skill).perform(context)
+        if engine in ('interaction', 'none'):
+            chosen[skill] = engine
+            continue
+        if engine not in engines:
+            raise RuntimeError(f"{skill}: interaction, none or one of simple_hri's engines "
+                               f"({', '.join(engines)}), not '{engine}'")
+        if stt_language not in ('es', 'en'):
+            raise RuntimeError(f"{skill}:={engine}: simple_hri has prompts and word lists only "
+                               f"for es and en, not '{stt_language}' (use {skill}:=interaction)")
+        chosen[skill] = 'simple_hri'
+        model = (LaunchConfiguration(f'{skill}_model').perform(context).strip()
+                 or SIMPLE_HRI_MODELS.get(engine, ''))
+        prompts = {'prompt_file': f'prompts_{stt_language}.yaml'}
+        if engine == 'local':
+            local[skill] = model
+            continue
+        if engine == 'keywords':
+            params = {'language': stt_language}
+        elif engine == 'ollama':
+            params = {**prompts, 'model': model,
+                      'host': LaunchConfiguration('ollama_host').perform(context)}
+        elif engine == 'hf':
+            params = {**prompts, 'model_id': model}
+        else:  # openai
+            params = {**prompts, 'model': model}
+        nodes.append(Node(
+            package='simple_hri', executable=f'{skill}_{engine}', name=f'{skill}_service_node',
+            output='screen', parameters=[params],
+            remappings=[(f'{skill}_service', SIMPLE_HRI_SERVICES[skill])]))
+    if local:
+        # One llm_local node serves both, so that the model is loaded once (the model of yesno
+        # when they differ)
+        nodes.append(Node(
+            package='simple_hri', executable='llm_local', name='llm_local_node', output='screen',
+            parameters=[{'prompt_file': f'prompts_{stt_language}.yaml',
+                         'model_id': local.get('yesno') or local['extract'], 'use_gpu': True,
+                         'yesno': 'yesno' in local, 'extract': 'extract' in local}],
+            remappings=[(f'{skill}_service', SIMPLE_HRI_SERVICES[skill])
+                        for skill in SIMPLE_HRI_SERVICES]))
+    return nodes, chosen
 
 
 def launch_setup(context):
@@ -133,10 +201,13 @@ def launch_setup(context):
         raise RuntimeError(
             f"Unknown speech capability '{speech}': simple_hri or none")
 
+    # The basic skills yes/no and extract: the simple_hri nodes of those answered by simple_hri
+    basic_nodes, basic_engines = basic_skill_nodes(context, stt_language)
+
     # The model binding (llm_manager_node's parameters of app_params.yaml) configures the
     # interpretation server that interaction_system.launch.py starts; the former gateway
     # (ros2_llm_manager) is not started
-    return speech_nodes + [
+    return speech_nodes + basic_nodes + [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(pkg_dir, 'launch', 'interaction_system.launch.py')),
@@ -148,6 +219,10 @@ def launch_setup(context):
                     pkg_dir, 'config', 'interaction_orchestrator_params.yaml'),
                 'language': language_name,
                 'ollama_host': LaunchConfiguration('ollama_host').perform(context),
+                'yesno': basic_engines['yesno'],
+                'extract': basic_engines['extract'],
+                'yesno_model': LaunchConfiguration('yesno_model').perform(context),
+                'extract_model': LaunchConfiguration('extract_model').perform(context),
             }.items(),
         ),
     ]
@@ -205,5 +280,24 @@ def generate_launch_description():
                         'parameter files (127.0.0.1:11434, Ollama on this computer); '
                         'localhost:11439 is a GPU server through its SSH tunnel '
                         '(docs/GPU_SERVER.md)'),
+        DeclareLaunchArgument(
+            'yesno', default_value='interaction',
+            description='Who answers /interaction/yesno: interaction (the system\'s own model, '
+                        'the binding of the parameter files), none (not offered), or an '
+                        'engine of simple_hri started here: keywords (word lists, no model), '
+                        'local, ollama, hf or openai'),
+        DeclareLaunchArgument(
+            'extract', default_value='interaction',
+            description='Who answers /interaction/extract: interaction, none, or an engine '
+                        'of simple_hri: local, ollama, hf or openai'),
+        DeclareLaunchArgument(
+            'yesno_model', default_value='',
+            description='The model of yesno: with interaction, a model of the binding\'s '
+                        'provider (empty: the model of the questions); with a simple_hri '
+                        'engine, its model (empty: the engine\'s default, e.g. qwen2.5:7b for '
+                        'ollama)'),
+        DeclareLaunchArgument(
+            'extract_model', default_value='',
+            description='The model of extract, as yesno_model'),
         OpaqueFunction(function=launch_setup),
     ])

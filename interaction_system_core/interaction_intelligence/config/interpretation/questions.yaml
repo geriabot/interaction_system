@@ -402,3 +402,16 @@ questions:
     max_tokens: 60
     parse: text
     allow_empty: true
+
+  # ==== Basic skills (/interaction/yesno, /interaction/extract) ====
+
+  detect_yes_no:
+    class: DialogueQuestion
+    template: detect_yes_no
+    max_tokens: 20
+    validate: object
+  extract_interest:
+    class: DialogueQuestion
+    template: extract_interest
+    max_tokens: 300
+    validate: object
