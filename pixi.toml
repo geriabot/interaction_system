@@ -10,6 +10,8 @@
 #   pixi shell                   # shell with ROS 2 Jazzy and every dependency
 #   pixi run build-lyrical       # ROS 2 Lyrical: build_lyrical/ and install_lyrical/
 #   pixi shell -e lyrical
+#   pixi run -e humble build-humble   # ROS 2 Humble (a robot on Humble, e.g. the TIAGo):
+#                                     # build_humble/ and install_humble/
 
 [workspace]
 name = "interaction_system"
@@ -121,6 +123,36 @@ cmd = """colcon build --symlink-install --build-base build_lyrical --install-bas
   -DPython3_EXECUTABLE=$CONDA_PREFIX/bin/python \
   -DBUILD_TESTING=OFF"""
 
+[feature.humble]
+channels = ["robostack-humble"]
+
+[feature.humble.dependencies]
+ros-humble-ros-base = "*"
+ros-humble-behaviortree-cpp = "*"
+ros-humble-rclcpp-cascade-lifecycle = "*"
+ros-humble-rosbridge-suite = "*"
+ros-humble-ament-cmake-auto = "*"
+ros-humble-vision-msgs = "*"  # perception_system_interfaces (the state of the user)
+
+[feature.humble.pypi-dependencies]
+# The same torch as the Jazzy environment: Silero VAD (faster-whisper's speech detection) loads a
+# TorchScript model (torch.jit.load), which the newest torch no longer has on this Python
+torch = "==2.14.1"
+torchaudio = "==2.11.0"
+
+[feature.humble.tasks.build-humble]
+description = "Build interaction_system and its dependencies for ROS 2 Humble (a robot on Humble: every node that talks to it runs its distribution)"
+cmd = """colcon build --symlink-install --build-base build_humble --install-base install_humble \
+  --packages-up-to interaction_system interaction_system_behaviors interaction_intelligence \
+    ros2_llm_manager simple_hri dialostack_bt_client \
+    interaction_sim interaction_ablations \
+  --cmake-args \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DPython3_EXECUTABLE=$CONDA_PREFIX/bin/python \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DBUILD_TESTING=OFF"""
+
 [environments]
 default = ["jazzy"]
 lyrical = ["lyrical"]
+humble = ["humble"]
